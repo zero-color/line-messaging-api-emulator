@@ -7,12 +7,69 @@ package db
 
 import (
 	"context"
+
+	"github.com/jackc/pgx/v5/pgtype"
 )
 
 type CreateReplyTokensParams struct {
 	Token  string `db:"token" json:"token"`
 	BotID  int32  `db:"bot_id" json:"bot_id"`
 	UserID int32  `db:"user_id" json:"user_id"`
+}
+
+const getReplyStats = `-- name: GetReplyStats :one
+WITH issued AS (
+    SELECT
+        count(*) AS reply_tokens,
+        count(first_reply.created_at) AS replied,
+        percentile_cont(ARRAY[0.5, 0.95, 0.99]::float8[]) WITHIN GROUP (ORDER BY extract(epoch FROM first_reply.created_at - rt.created_at)::float8)::float8[] AS reply_seconds_percentiles,
+        COALESCE(max(extract(epoch FROM first_reply.created_at - rt.created_at)), 0)::float8 AS max_reply_seconds
+    FROM reply_tokens rt
+    LEFT JOIN LATERAL (
+        SELECT min(m.created_at) AS created_at FROM messages m
+        WHERE m.message_type = 'reply' AND m.recipient_id = rt.token AND m.bot_id = rt.bot_id
+    ) first_reply ON true
+    WHERE rt.bot_id = $1 AND rt.created_at >= $2
+), sent AS (
+    SELECT
+        count(*) FILTER (WHERE m.message_type = 'push') AS push_messages,
+        count(*) FILTER (WHERE m.message_type = 'multicast') AS multicast_messages
+    FROM messages m
+    WHERE m.bot_id = $1 AND m.message_type IN ('push', 'multicast') AND m.created_at >= $2
+)
+SELECT issued.reply_tokens, issued.replied, issued.reply_seconds_percentiles, issued.max_reply_seconds, sent.push_messages, sent.multicast_messages
+FROM issued, sent
+`
+
+type GetReplyStatsParams struct {
+	BotID int32              `db:"bot_id" json:"bot_id"`
+	Since pgtype.Timestamptz `db:"since" json:"since"`
+}
+
+type GetReplyStatsRow struct {
+	ReplyTokens             int64     `db:"reply_tokens" json:"reply_tokens"`
+	Replied                 int64     `db:"replied" json:"replied"`
+	ReplySecondsPercentiles []float64 `db:"reply_seconds_percentiles" json:"reply_seconds_percentiles"`
+	MaxReplySeconds         float64   `db:"max_reply_seconds" json:"max_reply_seconds"`
+	PushMessages            int64     `db:"push_messages" json:"push_messages"`
+	MulticastMessages       int64     `db:"multicast_messages" json:"multicast_messages"`
+}
+
+// Reply tokens the bot's webhook events issued since the given time, how many of them the bot replied to,
+// and the seconds from issuing each token to its first reply (percentiles are NULL and the max is 0 without replies).
+// Push and multicast sends since the same time are counted alongside, so a bot that pushes instead of replying shows up.
+func (q *Queries) GetReplyStats(ctx context.Context, arg GetReplyStatsParams) (GetReplyStatsRow, error) {
+	row := q.db.QueryRow(ctx, getReplyStats, arg.BotID, arg.Since)
+	var i GetReplyStatsRow
+	err := row.Scan(
+		&i.ReplyTokens,
+		&i.Replied,
+		&i.ReplySecondsPercentiles,
+		&i.MaxReplySeconds,
+		&i.PushMessages,
+		&i.MulticastMessages,
+	)
+	return i, err
 }
 
 const getReplyToken = `-- name: GetReplyToken :one

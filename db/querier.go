@@ -42,6 +42,10 @@ type Querier interface {
 	GetBotMessages(ctx context.Context, arg GetBotMessagesParams) ([]Message, error)
 	GetDefaultRichMenu(ctx context.Context, botID int32) (RichMenu, error)
 	GetMessagesByRetryKey(ctx context.Context, retryKey pgtype.UUID) (Message, error)
+	// Reply tokens the bot's webhook events issued since the given time, how many of them the bot replied to,
+	// and the seconds from issuing each token to its first reply (percentiles are NULL and the max is 0 without replies).
+	// Push and multicast sends since the same time are counted alongside, so a bot that pushes instead of replying shows up.
+	GetReplyStats(ctx context.Context, arg GetReplyStatsParams) (GetReplyStatsRow, error)
 	GetReplyToken(ctx context.Context, arg GetReplyTokenParams) (ReplyToken, error)
 	GetRichMenu(ctx context.Context, arg GetRichMenuParams) (RichMenu, error)
 	GetRichMenuAlias(ctx context.Context, arg GetRichMenuAliasParams) (GetRichMenuAliasRow, error)

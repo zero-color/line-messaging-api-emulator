@@ -76,6 +76,7 @@ CREATE TABLE IF NOT EXISTS messages (
 CREATE INDEX IF NOT EXISTS idx_messages_bot_id ON messages(bot_id);
 CREATE INDEX IF NOT EXISTS idx_messages_retry_key ON messages(retry_key) WHERE retry_key IS NOT NULL;
 CREATE INDEX IF NOT EXISTS idx_messages_created_at ON messages(created_at);
+CREATE INDEX IF NOT EXISTS idx_messages_reply_recipient_id ON messages(recipient_id) WHERE message_type = 'reply';
 
 -- Create reply_tokens table to resolve the user a reply message is addressed to
 CREATE TABLE IF NOT EXISTS reply_tokens (
@@ -86,6 +87,7 @@ CREATE TABLE IF NOT EXISTS reply_tokens (
 );
 
 CREATE INDEX IF NOT EXISTS idx_reply_tokens_bot_id_user_id ON reply_tokens(bot_id, user_id);
+CREATE INDEX IF NOT EXISTS idx_reply_tokens_bot_id_created_at ON reply_tokens(bot_id, created_at);
 
 
 -- Create rich_menus table. content holds the rich menu object as the bot sent it.
