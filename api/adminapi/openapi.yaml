@@ -187,6 +187,49 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
+  /admin/bots/{botId}/reply-stats:
+    get:
+      summary: Get reply statistics of a bot
+      description: |
+        Counts the reply tokens the bot's webhook events issued since the given time and how many of
+        them the bot replied to, with the time from issuing each token to its first reply.
+        Push and multicast sends since the same time are counted too.
+      operationId: getReplyStats
+      parameters:
+        - $ref: '#/components/parameters/BotId'
+        - name: since
+          in: query
+          required: true
+          description: Only reply tokens issued and messages sent at or after this time are counted
+          schema:
+            type: string
+            format: date-time
+            example: "2026-01-01T00:00:00Z"
+      responses:
+        '200':
+          description: Reply statistics of the bot
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReplyStatsResponse'
+        '400':
+          description: Bad request - invalid input
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: Bot not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '500':
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
 components:
   parameters:
     BotId:
@@ -482,3 +525,57 @@ components:
           type: object
           description: Rich menu object exactly as the bot created it, with its richMenuId. Not included when source is `none`.
           additionalProperties: true
+    ReplyStatsResponse:
+      type: object
+      required:
+        - replyTokens
+        - replied
+        - unreplied
+        - pushMessages
+        - multicastMessages
+      properties:
+        replyTokens:
+          type: integer
+          format: int64
+          description: Number of reply tokens issued
+        replied:
+          type: integer
+          format: int64
+          description: Number of issued reply tokens the bot replied to
+        unreplied:
+          type: integer
+          format: int64
+          description: Number of issued reply tokens the bot didn't reply to
+        replySeconds:
+          $ref: '#/components/schemas/ReplySeconds'
+        pushMessages:
+          type: integer
+          format: int64
+          description: Number of push requests the bot sent
+        multicastMessages:
+          type: integer
+          format: int64
+          description: Number of multicast requests the bot sent
+    ReplySeconds:
+      type: object
+      description: |
+        Seconds from issuing a reply token to the bot's first reply with it, over the replied tokens.
+        Not included when no token was replied to.
+      required:
+        - p50
+        - p95
+        - p99
+        - max
+      properties:
+        p50:
+          type: number
+          format: double
+        p95:
+          type: number
+          format: double
+        p99:
+          type: number
+          format: double
+        max:
+          type: number
+          format: double

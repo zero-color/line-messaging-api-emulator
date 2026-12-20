@@ -135,6 +135,9 @@ See the [OpenAPI specification](./api/adminapi/openapi.yaml) for request and res
 
 - `GET /admin/bots/{botId}/users/{userId}/rich-menu` - Get the rich menu the user sees: the per-user
   rich menu when one is linked, otherwise the bot's default rich menu
+- `GET /admin/bots/{botId}/reply-stats?since=<RFC 3339 time>` - Count the reply tokens issued since the time,
+  how many the bot replied to, the p50/p95/p99/max seconds from issuing a token to its first reply, and the
+  push and multicast requests sent since the time. Useful to check a load test's replies after the run.
 
 Reply tokens are issued by webhook events, and a reply with a token the emulator didn't issue is rejected.
 

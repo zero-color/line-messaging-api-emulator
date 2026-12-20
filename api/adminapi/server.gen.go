@@ -206,6 +206,37 @@ type ReceivedMessage struct {
 // ReceivedMessageSendType How the bot sent the messages
 type ReceivedMessageSendType string
 
+// ReplySeconds Seconds from issuing a reply token to the bot's first reply with it, over the replied tokens.
+// Not included when no token was replied to.
+type ReplySeconds struct {
+	Max float64 `json:"max"`
+	P50 float64 `json:"p50"`
+	P95 float64 `json:"p95"`
+	P99 float64 `json:"p99"`
+}
+
+// ReplyStatsResponse defines model for ReplyStatsResponse.
+type ReplyStatsResponse struct {
+	// MulticastMessages Number of multicast requests the bot sent
+	MulticastMessages int64 `json:"multicastMessages"`
+
+	// PushMessages Number of push requests the bot sent
+	PushMessages int64 `json:"pushMessages"`
+
+	// Replied Number of issued reply tokens the bot replied to
+	Replied int64 `json:"replied"`
+
+	// ReplySeconds Seconds from issuing a reply token to the bot's first reply with it, over the replied tokens.
+	// Not included when no token was replied to.
+	ReplySeconds *ReplySeconds `json:"replySeconds,omitempty"`
+
+	// ReplyTokens Number of reply tokens issued
+	ReplyTokens int64 `json:"replyTokens"`
+
+	// Unreplied Number of issued reply tokens the bot didn't reply to
+	Unreplied int64 `json:"unreplied"`
+}
+
 // SendUserEventRequest defines model for SendUserEventRequest.
 type SendUserEventRequest struct {
 	// Message Required when type is `message`
@@ -277,6 +308,12 @@ type BotId = string
 // UserId defines model for UserId.
 type UserId = string
 
+// GetReplyStatsParams defines parameters for GetReplyStats.
+type GetReplyStatsParams struct {
+	// Since Only reply tokens issued and messages sent at or after this time are counted
+	Since time.Time `form:"since" json:"since"`
+}
+
 // CreateBotJSONRequestBody defines body for CreateBot for application/json ContentType.
 type CreateBotJSONRequestBody = CreateBotRequest
 
@@ -294,6 +331,9 @@ type ServerInterface interface {
 	// Create dummy followers for a bot
 	// (POST /admin/bots/{botId}/followers)
 	CreateFollowers(w http.ResponseWriter, r *http.Request, botId string)
+	// Get reply statistics of a bot
+	// (GET /admin/bots/{botId}/reply-stats)
+	GetReplyStats(w http.ResponseWriter, r *http.Request, botId BotId, params GetReplyStatsParams)
 	// Act as a user towards a bot
 	// (POST /admin/bots/{botId}/users/{userId}/events)
 	SendUserEvent(w http.ResponseWriter, r *http.Request, botId BotId, userId UserId)
@@ -318,6 +358,12 @@ func (_ Unimplemented) CreateBot(w http.ResponseWriter, r *http.Request) {
 // Create dummy followers for a bot
 // (POST /admin/bots/{botId}/followers)
 func (_ Unimplemented) CreateFollowers(w http.ResponseWriter, r *http.Request, botId string) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// Get reply statistics of a bot
+// (GET /admin/bots/{botId}/reply-stats)
+func (_ Unimplemented) GetReplyStats(w http.ResponseWriter, r *http.Request, botId BotId, params GetReplyStatsParams) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -378,6 +424,49 @@ func (siw *ServerInterfaceWrapper) CreateFollowers(w http.ResponseWriter, r *htt
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.CreateFollowers(w, r, botId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetReplyStats operation middleware
+func (siw *ServerInterfaceWrapper) GetReplyStats(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+
+	// ------------- Path parameter "botId" -------------
+	var botId BotId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "botId", chi.URLParam(r, "botId"), &botId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "botId", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params GetReplyStatsParams
+
+	// ------------- Required query parameter "since" -------------
+
+	if paramValue := r.URL.Query().Get("since"); paramValue != "" {
+
+	} else {
+		siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "since"})
+		return
+	}
+
+	err = runtime.BindQueryParameter("form", true, true, "since", r.URL.Query(), &params.Since)
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "since", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetReplyStats(w, r, botId, params)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -609,6 +698,9 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 		r.Post(options.BaseURL+"/admin/bots/{botId}/followers", wrapper.CreateFollowers)
 	})
 	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/admin/bots/{botId}/reply-stats", wrapper.GetReplyStats)
+	})
+	r.Group(func(r chi.Router) {
 		r.Post(options.BaseURL+"/admin/bots/{botId}/users/{userId}/events", wrapper.SendUserEvent)
 	})
 	r.Group(func(r chi.Router) {
@@ -704,6 +796,51 @@ func (response CreateFollowers404JSONResponse) VisitCreateFollowersResponse(w ht
 type CreateFollowers500JSONResponse ErrorResponse
 
 func (response CreateFollowers500JSONResponse) VisitCreateFollowersResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(500)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type GetReplyStatsRequestObject struct {
+	BotId  BotId `json:"botId"`
+	Params GetReplyStatsParams
+}
+
+type GetReplyStatsResponseObject interface {
+	VisitGetReplyStatsResponse(w http.ResponseWriter) error
+}
+
+type GetReplyStats200JSONResponse ReplyStatsResponse
+
+func (response GetReplyStats200JSONResponse) VisitGetReplyStatsResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type GetReplyStats400JSONResponse ErrorResponse
+
+func (response GetReplyStats400JSONResponse) VisitGetReplyStatsResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type GetReplyStats404JSONResponse ErrorResponse
+
+func (response GetReplyStats404JSONResponse) VisitGetReplyStatsResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type GetReplyStats500JSONResponse ErrorResponse
+
+func (response GetReplyStats500JSONResponse) VisitGetReplyStatsResponse(w http.ResponseWriter) error {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(500)
 
@@ -836,6 +973,9 @@ type StrictServerInterface interface {
 	// Create dummy followers for a bot
 	// (POST /admin/bots/{botId}/followers)
 	CreateFollowers(ctx context.Context, request CreateFollowersRequestObject) (CreateFollowersResponseObject, error)
+	// Get reply statistics of a bot
+	// (GET /admin/bots/{botId}/reply-stats)
+	GetReplyStats(ctx context.Context, request GetReplyStatsRequestObject) (GetReplyStatsResponseObject, error)
 	// Act as a user towards a bot
 	// (POST /admin/bots/{botId}/users/{userId}/events)
 	SendUserEvent(ctx context.Context, request SendUserEventRequestObject) (SendUserEventResponseObject, error)
@@ -933,6 +1073,33 @@ func (sh *strictHandler) CreateFollowers(w http.ResponseWriter, r *http.Request,
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(CreateFollowersResponseObject); ok {
 		if err := validResponse.VisitCreateFollowersResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetReplyStats operation middleware
+func (sh *strictHandler) GetReplyStats(w http.ResponseWriter, r *http.Request, botId BotId, params GetReplyStatsParams) {
+	var request GetReplyStatsRequestObject
+
+	request.BotId = botId
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.GetReplyStats(ctx, request.(GetReplyStatsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetReplyStats")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetReplyStatsResponseObject); ok {
+		if err := validResponse.VisitGetReplyStatsResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {
