@@ -67,6 +67,19 @@ func TestValidateBroadcast(t *testing.T) {
 		assert.Equal(t, "Size must be between 1 and 5", *validationErr.Details[0].Message)
 	})
 
+	t.Run("accepts a textV2 message", func(t *testing.T) {
+		request := messagingapi.ValidateBroadcastRequestObject{
+			Body: &messagingapi.ValidateMessageRequest{
+				Messages: []messagingapi.Message{
+					{Type: "textV2"},
+				},
+			},
+		}
+
+		_, err := s.ValidateBroadcast(context.Background(), request)
+		require.NoError(t, err)
+	})
+
 	t.Run("returns error for invalid message type", func(t *testing.T) {
 		request := messagingapi.ValidateBroadcastRequestObject{
 			Body: &messagingapi.ValidateMessageRequest{

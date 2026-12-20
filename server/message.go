@@ -499,7 +499,8 @@ func validateMessage(msg messagingapi.Message, index int, validationErr *Validat
 	} else {
 		// Validate based on message type
 		switch msg.Type {
-		case "text", "image", "video", "audio", "file", "location", "sticker", "template", "imagemap", "flex":
+		// textV2 is text with substitution (https://developers.line.biz/en/reference/messaging-api/#text-message-v2).
+		case "text", "textV2", "image", "video", "audio", "file", "location", "sticker", "template", "imagemap", "flex":
 			// These are valid message types
 			// TODO: Add specific validation for each message type
 		default:
